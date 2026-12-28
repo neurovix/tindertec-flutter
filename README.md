@@ -190,7 +190,14 @@ SUPABASE_ANON_KEY=your_supabase_anon_key
 
 # Stripe Configuration (Android)
 STRIPE_PUBLISHABLE_KEY=your_stripe_publishable_key
-STRIPE_SECRET_KEY=your_stripe_secret_key
+```
+
+The Stripe **secret** key is never part of the app. It lives only as the `STRIPE_SECRET_KEY`
+secret of the `stripe-payments` Edge Function (`supabase/functions/stripe-payments`):
+
+```bash
+supabase secrets set STRIPE_SECRET_KEY=sk_...   # your own key; never commit it
+supabase functions deploy stripe-payments
 ```
 
 ### Obtain Credentials
@@ -203,7 +210,7 @@ STRIPE_SECRET_KEY=your_stripe_secret_key
 2. **Stripe:**
 
 - Create an account at [Stripe](https://stripe.com)
-- Obtain the keys from Developers > API keys
+- Obtain the publishable key from Developers > API keys for `.env`; the secret key goes in Supabase function secrets, not in the app
 
 ⚠️ **Important:** Never upload the `.env` file to the repository. Make sure it's included in `.gitignore`.
 
