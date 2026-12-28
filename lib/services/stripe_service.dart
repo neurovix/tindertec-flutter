@@ -1,79 +1,53 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-enum ApiServiceMethodType { get, post }
-
+/// Stripe operations that need the secret key: they live in the `stripe-payments`
+/// Edge Function. The app never holds the secret key; it only sets
+/// [Stripe.publishableKey] in `main.dart`.
 class StripeService {
-  static final String _stripeSecretKey = dotenv.env['STRIPE_SECRET_KEY']!;
-  static const baseUrl = 'https://api.stripe.com/v1';
-
-  static Map<String, String> get requestHeaders => {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'Authorization': 'Bearer $_stripeSecretKey',
-  };
-
-  // Crear un cliente de Stripe
-  static Future<Map<String, dynamic>?> createCustomer(String email) async {
+  static Future<Map<String, dynamic>?> _invoke(Map<String, dynamic> body) async {
     try {
-      final response = await apiService(
-        endpoint: 'customers',
-        requestMethod: ApiServiceMethodType.post,
-        requestBody: {'email': email},
+      final result = await Supabase.instance.client.functions.invoke(
+        'stripe-payments',
+        body: body,
       );
-      return response;
+      final data = result.data;
+      return data is Map<String, dynamic> ? data : null;
     } catch (e) {
       return null;
     }
   }
 
-  // Crear un Payment Intent para pago único
+  // Crear un cliente de Stripe para el usuario con sesión
+  static Future<Map<String, dynamic>?> createCustomer() {
+    return _invoke({'action': 'customer'});
+  }
+
+  // Crear un Payment Intent para un plan (los precios viven en el servidor)
   static Future<Map<String, dynamic>?> createPaymentIntent({
-    required int amount, // en centavos (ej: 6000 para $60 MXN)
-    required String currency,
+    required String plan,
     String? customerId,
-  }) async {
-    try {
-      final body = {'amount': amount.toString(), 'currency': currency};
-
-      if (customerId != null) {
-        body['customer'] = customerId;
-      }
-
-      final response = await apiService(
-        endpoint: 'payment_intents',
-        requestMethod: ApiServiceMethodType.post,
-        requestBody: body,
-      );
-      return response;
-    } catch (e) {
-      return null;
-    }
+  }) {
+    return _invoke({
+      'action': 'payment_intent',
+      'plan': plan,
+      if (customerId != null) 'customer': customerId,
+    });
   }
 
   // Crear una suscripción
-  static Future<Map<String, dynamic>?> createSubscription(
-    String customerId,
-    String priceId,
-    String paymentMethodId,
-  ) async {
-    try {
-      final response = await apiService(
-        endpoint: 'subscriptions',
-        requestMethod: ApiServiceMethodType.post,
-        requestBody: {
-          'customer': customerId,
-          'items[0][price]': priceId,
-          'default_payment_method': paymentMethodId,
-          'expand[0]': 'latest_invoice.payment_intent',
-        },
-      );
-      return response;
-    } catch (e) {
-      return null;
-    }
+  static Future<Map<String, dynamic>?> createSubscription({
+    required String customerId,
+    required String priceId,
+    required String paymentMethodId,
+  }) {
+    return _invoke({
+      'action': 'subscription',
+      'customer': customerId,
+      'priceId': priceId,
+      'paymentMethodId': paymentMethodId,
+    });
   }
 
   // Inicializar el Payment Sheet para pago único
@@ -113,64 +87,27 @@ class StripeService {
     }
   }
 
-  // Servicio API genérico
-  static Future<Map<String, dynamic>?> apiService({
-    required ApiServiceMethodType requestMethod,
-    required String endpoint,
-    Map<String, dynamic>? requestBody,
-  }) async {
-    final requestUrl = '$baseUrl/$endpoint';
-
-    try {
-      http.Response requestResponse;
-
-      if (requestMethod == ApiServiceMethodType.get) {
-        requestResponse = await http.get(
-          Uri.parse(requestUrl),
-          headers: requestHeaders,
-        );
-      } else {
-        requestResponse = await http.post(
-          Uri.parse(requestUrl),
-          headers: requestHeaders,
-          body: requestBody,
-        );
-      }
-
-      if (requestResponse.statusCode == 200 ||
-          requestResponse.statusCode == 201) {
-        return json.decode(requestResponse.body);
-      } else {
-        return null;
-      }
-    } catch (err) {
-      return null;
-    }
-  }
-
-  // Método completo para procesar un pago único
+  // Método completo para procesar el pago de un plan
   static Future<bool> processPayment({
-    required int amount,
-    required String currency,
-    required BuildContext context,
-    String? userEmail,
+    required String plan,
+    String? customerId,
   }) async {
     try {
-      // 1. Crear Payment Intent
+      // 1. Crear Payment Intent en el servidor
       final paymentIntent = await createPaymentIntent(
-        amount: amount,
-        currency: currency,
+        plan: plan,
+        customerId: customerId,
       );
 
-      if (paymentIntent == null) {
+      final clientSecret = paymentIntent?['client_secret'];
+      if (clientSecret is! String) {
         throw Exception('No se pudo crear el Payment Intent');
       }
-
-      final clientSecret = paymentIntent['client_secret'];
 
       // 2. Inicializar Payment Sheet
       final initialized = await initPaymentSheet(
         paymentIntentClientSecret: clientSecret,
+        customerId: customerId,
       );
 
       if (!initialized) {
@@ -178,9 +115,7 @@ class StripeService {
       }
 
       // 3. Presentar Payment Sheet
-      final success = await presentPaymentSheet();
-
-      return success;
+      return presentPaymentSheet();
     } catch (e) {
       return false;
     }

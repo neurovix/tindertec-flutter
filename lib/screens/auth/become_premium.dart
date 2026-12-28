@@ -230,17 +230,6 @@ class _BecomePremiumState extends State<BecomePremiumScreen> {
     }
   }
 
-  int _getSubscriptionPrice(String planName) {
-    switch (planName) {
-      case 'Semanal':
-        return 2000;
-      case 'Mensual':
-        return 5000;
-      default:
-        return 10000;
-    }
-  }
-
   // Función para manejar el pago con Stripe (Android)
   Future<void> _handleStripePayment(String planName) async {
     final user = Supabase.instance.client.auth.currentUser;
@@ -275,10 +264,7 @@ class _BecomePremiumState extends State<BecomePremiumScreen> {
 
     try {
       final success = await StripeService.processPayment(
-        amount: _getSubscriptionPrice(planName),
-        currency: 'mxn',
-        context: context,
-        userEmail: userEmail,
+        plan: planName,
       );
 
       if (success) {
