@@ -1,5 +1,7 @@
 # ConectaTec
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.
+
 ---
 
 ## 📱 Project Description
